@@ -1,29 +1,32 @@
-import { logger } from "@/lib/logger";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { AppError } from "@/lib/errors";
+import { logger } from "@/lib/logger";
 
-/** One place that turns any thrown error into a consistent JSON response. */
+/** One place that turns any thrown error into the contract's error body: { status, message, ... } */
 export function handleError(error: unknown) {
   if (error instanceof ZodError) {
-    const issue = error.issues[0];
-    const field = issue.path.join(".") || undefined;
-    const message = field ? `${field}: ${issue.message}` : issue.message;
+    const errors = error.issues.map((issue) => {
+      const field = issue.path.join(".") || undefined;
+      return { field, message: field ? `${field}: ${issue.message}` : issue.message };
+    });
+    // The contract's shape (first problem) plus the full list, so a form can show every bad field at once.
     return NextResponse.json(
-      { status: 400, field, message }, { status: 400 }
+      { status: 400, field: errors[0].field, message: errors[0].message, errors },
+      { status: 400 },
     );
   }
 
   if (error instanceof SyntaxError) {
     return NextResponse.json(
-      { error: "INVALID_JSON", message: "Request body is not valid JSON" },
+      { status: 400, message: "Request body is not valid JSON" },
       { status: 400 },
     );
   }
 
   if (error instanceof AppError) {
     return NextResponse.json(
-      { error: error.code, message: error.message, ...error.extra },
+      { status: error.status, message: error.message, ...error.extra },
       { status: error.status },
     );
   }
