@@ -72,7 +72,7 @@ model Appointment {
 model HealthReport {
   id             String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   patient_id     String @db.Uuid
-  appointment_id String @db.Uuid
+  appointment_id String? @db.Uuid
 
   visit_date          DateTime @db.Date
   treatment_performed String   @db.Text
@@ -81,7 +81,7 @@ model HealthReport {
 
   patient      Patient      @relation(fields: [patient_id], references: [id], onDelete: Restrict)
   // composite FK: a report's patient must equal its appointment's patient
-  appointment  Appointment  @relation(fields: [appointment_id, patient_id], references: [id, patient_id], onDelete: Restrict)
+  appointment  Appointment?  @relation(fields: [appointment_id, patient_id], references: [id, patient_id], onDelete: Restrict)
   report_notes ReportNote[]
 
   @@unique([appointment_id], map: "uq_reports_appointment")
