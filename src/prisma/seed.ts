@@ -3,7 +3,7 @@ import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../app/generated/prisma/client";
-
+import { BCRYPT_COST } from "../lib/auth/password";
 const url = new URL(process.env.DATABASE_URL!);
 const isLocal = ["localhost", "127.0.0.1"].includes(url.hostname);
 url.searchParams.delete("sslmode"); // pg would otherwise override the ssl option below
@@ -70,8 +70,7 @@ async function main() {
     const dentist = await prisma.dentist.create({
         data: {
             email: "dr.manal@clinic.test", // must be lowercase (CHECK constraint)
-            password_hash: await bcrypt.hash("Password123!", 10),
-            first_name: "Manal",
+            password_hash: await bcrypt.hash("Password123!", BCRYPT_COST), first_name: "Manal",
             last_name: "Nahleh",
         },
     });
