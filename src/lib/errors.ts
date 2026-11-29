@@ -18,8 +18,16 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message: string) {
-    super(409, "CONFLICT", message);
+  constructor(message: string, extra: Record<string, unknown> = {}) {
+    super(409, "CONFLICT", message, extra);
+  }
+}
+
+/** Thrown by repositories when the database rejects an overlapping appointment. */
+export class ExclusionViolationError extends Error {
+  constructor() {
+    super("Exclusion constraint violated");
+    this.name = "ExclusionViolationError";
   }
 }
 
