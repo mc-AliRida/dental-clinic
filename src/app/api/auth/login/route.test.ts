@@ -5,8 +5,9 @@ vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@/lib/auth", () => ({
-  setSessionCookie: vi.fn(),
-  signSession: vi.fn().mockResolvedValue("test-token"),
+  signSession: vi
+    .fn()
+    .mockResolvedValue({ token: "test-token", expiresAt: "2030-01-01T00:00:00.000Z" }),
 }));
 vi.mock("@/modules/auth", () => ({ authService: { login: vi.fn() } }));
 
@@ -34,22 +35,25 @@ function post(email: string, forwardedFor?: string) {
 beforeEach(() => {
   resetRateLimits();
   login.mockReset();
-  login.mockRejectedValue(new UnauthorizedError("Invalid email or password"));
+  login.mockRejectedValue(new UnauthorizedError("Wrong email or password"));
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe("POST /api/auth/login", () => {
-  it("returns 200 and the dentist id for the right password", async () => {
+  it("returns 200 with a token and its expiry for the right password", async () => {
     login.mockResolvedValue({ id: "dentist-1" });
     const response = await post("dr.manal@clinic.test");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ id: "dentist-1" });
+    expect(await response.json()).toEqual({
+      token: "test-token",
+      expiresAt: "2030-01-01T00:00:00.000Z",
+    });
   });
 
   it("returns 401 with the generic message for a wrong password", async () => {
     const response = await post("dr.manal@clinic.test");
     expect(response.status).toBe(401);
-    expect((await response.json()).message).toBe("Invalid email or password");
+    expect((await response.json()).message).toBe("Wrong email or password");
   });
 
   it("limits one trusted IP to 5 failures, then answers 429 with Retry-After", async () => {

@@ -9,7 +9,7 @@ export class AuthService {
     const dentist = await this.repo.findByEmail(email);
     // Always run one compare, so an unknown email takes as long as a wrong password.
     const matches = await verifyPassword(password, dentist?.password_hash ?? DUMMY_HASH);
-    if (!dentist || !matches) throw new UnauthorizedError("Invalid email or password");
+    if (!dentist || !matches) throw new UnauthorizedError("Wrong email or password");
     return { id: dentist.id };
   }
 }
