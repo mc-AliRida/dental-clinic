@@ -218,3 +218,10 @@ Seed data (`npx prisma db seed`) provides fake patients for search tests and end
 - **Phone numbers are not normalized**, so `+961 70 111 222` and `70111222` are different strings.
 - **No automated tests yet.** A unit test for `PatientService` with a fake repository is the next step.
 - **No logging yet** (planned next).
+
+
+## Authentication notes
+
+- Tokens are bearer JWTs that expire after 8 hours. There is no logout endpoint and no revocation: a token stays valid until it expires, even if the client forgets it or it is stolen. Revocation (a token blocklist or short-lived tokens with refresh) is a later step.
+- The frontend must keep the token in memory, not in localStorage, so injected scripts cannot read it.
+- Login is rate-limited per trusted client IP (5 failures) and per email (10 failures) per 15 minutes, in memory only: the counters reset on restart and are not shared between server instances. `TRUSTED_PROXY_HOPS` must be set to the number of proxies in front of the app (for example 1 on Vercel), otherwise only the per-email limit applies.
