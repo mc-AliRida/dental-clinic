@@ -1,0 +1,1 @@
+ALTER TYPE "appointment_status" RENAME VALUE 'CANCELED' TO 'CANCELLED';

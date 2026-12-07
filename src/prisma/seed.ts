@@ -125,12 +125,12 @@ async function main() {
 
     const appt = (
         patient_id: string, start: Date, end: Date,
-        status: "SCHEDULED" | "COMPLETED" | "CANCELED" = "SCHEDULED",
+        status: "SCHEDULED" | "COMPLETED" | "CANCELLED" = "SCHEDULED",
     ) =>
         prisma.appointment.create({
             data: {
                 patient_id, dentist_id: dentist.id, start_time: start, end_time: end, status,
-                canceled_at: status === "CANCELED" ? new Date() : null,
+                canceled_at: status === "CANCELLED" ? new Date() : null,
             },
         });
 
@@ -144,8 +144,8 @@ async function main() {
     await appt(nour.id, at(0, "09:00"), at(0, "09:30")); // Mon
     await appt(maya.id, at(0, "09:30"), at(0, "10:00")); // Mon, back-to-back with Nour (allowed)
     await appt(rami.id, at(1, "10:00"), at(1, "11:00")); // Tue
-    await appt(lina.id, at(1, "10:00"), at(1, "11:00"), "CANCELED"); // Tue, same slot, canceled (does not block)
-    await appt(georges.id, at(2, "14:00"), at(2, "14:30"), "CANCELED"); // Wed, canceled ...
+    await appt(lina.id, at(1, "10:00"), at(1, "11:00"), "CANCELLED"); // Tue, same slot, canceled (does not block)
+    await appt(georges.id, at(2, "14:00"), at(2, "14:30"), "CANCELLED"); // Wed, canceled ...
     await appt(georges.id, at(3, "15:00"), at(3, "15:30")); // ... and rescheduled to Thu
     await appt(maya.id, at(2, "14:00"), at(2, "14:30")); // Wed, REBOOKS the canceled slot (allowed)
     await appt(lina.id, at(4, "09:00"), at(4, "09:45")); // Fri
@@ -240,9 +240,9 @@ async function main() {
     await expectFail("end_time equal to start_time", () =>
         appt(omar.id, at(3, "12:00"), at(3, "12:00")));
 
-    await expectFail("CANCELED without canceled_at", () =>
+    await expectFail("CANCELLED without canceled_at", () =>
         prisma.appointment.create({
-            data: { patient_id: omar.id, dentist_id: dentist.id, start_time: at(3, "13:00"), end_time: at(3, "13:30"), status: "CANCELED" },
+            data: { patient_id: omar.id, dentist_id: dentist.id, start_time: at(3, "13:00"), end_time: at(3, "13:30"), status: "CANCELLED" },
         }));
 
     await expectFail("SCHEDULED with canceled_at set", () =>

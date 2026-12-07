@@ -10,7 +10,7 @@ datasource db {
 enum AppointmentStatus {
   SCHEDULED
   COMPLETED
-  CANCELED
+  CANCELLED
 
   @@map("appointment_status")
 }
