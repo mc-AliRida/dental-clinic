@@ -151,32 +151,35 @@ async function main() {
     await appt(lina.id, at(4, "09:00"), at(4, "09:45")); // Fri
     await appt(rami.id, at(7, "10:00"), at(7, "10:30")); // next week
 
-    // ---------- 5. health reports + notes ----------
+        // ---------- 5. health reports + notes ----------
     const report1 = await prisma.healthReport.create({
         data: {
-            patient_id: rami.id, appointment_id: ramiPast.id, visit_date: at(-6, "00:00"),
+            patient_id: rami.id, appointment_id: ramiPast.id, author_id: dentist.id,
+            visit_date: at(-6, "00:00"),
             treatment_performed: "Root canal, lower left molar",
             clinical_notes: "Patient tolerated procedure well. Temporary filling placed.",
         },
     });
     await prisma.healthReport.create({
         data: {
-            patient_id: rami.id, appointment_id: ramiPast2.id, visit_date: at(-20, "00:00"),
+            patient_id: rami.id, appointment_id: ramiPast2.id, author_id: dentist.id,
+            visit_date: at(-20, "00:00"),
             treatment_performed: "Routine cleaning and check-up",
             clinical_notes: "Mild gum inflammation. Recommended flossing daily.",
         },
     });
     await prisma.healthReport.create({
         data: {
-            patient_id: lina.id, appointment_id: linaPast.id, visit_date: at(-5, "00:00"),
+            patient_id: lina.id, appointment_id: linaPast.id, author_id: dentist.id,
+            visit_date: at(-5, "00:00"),
             treatment_performed: "Composite filling, upper right premolar",
             clinical_notes: "No complications.",
         },
     });
     await prisma.reportNote.createMany({
         data: [
-            { report_id: report1.id, note_text: "Called patient the next day: no pain." },
-            { report_id: report1.id, note_text: "Follow-up for permanent crown booked." },
+            { report_id: report1.id, author_id: dentist.id, note_text: "Called patient the next day: no pain." },
+            { report_id: report1.id, author_id: dentist.id, note_text: "Follow-up for permanent crown booked." },
         ],
     });
 
@@ -260,10 +263,11 @@ async function main() {
             data: { email: "dr.manal@clinic.test", password_hash: "x", first_name: "A", last_name: "B" },
         }));
 
-    await expectFail("report whose patient differs from the appointment's patient", () =>
+       await expectFail("report whose patient differs from the appointment's patient", () =>
         prisma.healthReport.create({
             data: {
-                patient_id: lina.id, appointment_id: ramiPast.id, visit_date: at(-6, "00:00"),
+                patient_id: lina.id, appointment_id: ramiPast.id, author_id: dentist.id,
+                visit_date: at(-6, "00:00"),
                 treatment_performed: "x", clinical_notes: "x",
             },
         }));
@@ -271,7 +275,8 @@ async function main() {
     await expectFail("second report for the same appointment", () =>
         prisma.healthReport.create({
             data: {
-                patient_id: rami.id, appointment_id: ramiPast.id, visit_date: at(-6, "00:00"),
+                patient_id: rami.id, appointment_id: ramiPast.id, author_id: dentist.id,
+                visit_date: at(-6, "00:00"),
                 treatment_performed: "x", clinical_notes: "x",
             },
         }));

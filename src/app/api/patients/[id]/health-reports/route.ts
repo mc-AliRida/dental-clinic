@@ -15,9 +15,9 @@ export const GET = withRequestLog<Ctx>(async (request: NextRequest, { params }) 
 });
 
 export const POST = withRequestLog<Ctx>(async (request: NextRequest, { params }) => {
-  await requireAuth(request);
+  const { dentistId } = await requireAuth(request);
   const patientId = idSchema.parse((await params).id);
   const input = createHealthReportSchema.parse(await request.json());
-  const report = await healthReportService.create(patientId, input);
+  const report = await healthReportService.create(patientId, dentistId, input);
   return NextResponse.json(toReportDto(report), { status: 201 });
 });

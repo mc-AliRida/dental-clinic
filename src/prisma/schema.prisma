@@ -23,7 +23,9 @@ model Dentist {
   last_name     String   @db.VarChar(100)
   created_at    DateTime @default(now()) @db.Timestamptz
 
-  appointments Appointment[]
+  appointments   Appointment[]
+  health_reports HealthReport[] // #23 only
+  report_notes   ReportNote[] // #23 only
 
   @@map("dentists")
 }
@@ -34,7 +36,7 @@ model Patient {
   last_name      String         @db.VarChar(100)
   phone_number   String         @db.VarChar(30)
   email          String?        @db.VarChar(255)
-  date_of_birth  DateTime?       @db.Date
+  date_of_birth  DateTime?      @db.Date
   medical_alerts String         @default("") @db.Text
   created_at     DateTime       @default(now()) @db.Timestamptz
   updated_at     DateTime       @default(now()) @updatedAt @db.Timestamptz
@@ -70,9 +72,10 @@ model Appointment {
 }
 
 model HealthReport {
-  id             String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  patient_id     String @db.Uuid
-  appointment_id String? @db.Uuid
+  id             String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patient_id     String  @db.Uuid
+  appointment_id String? @db.Uuid // #23 only: optional (appointments branch: String)
+  author_id      String  @db.Uuid // #23 only
 
   visit_date          DateTime @db.Date
   treatment_performed String   @db.Text
@@ -81,7 +84,8 @@ model HealthReport {
 
   patient      Patient      @relation(fields: [patient_id], references: [id], onDelete: Restrict)
   // composite FK: a report's patient must equal its appointment's patient
-  appointment  Appointment?  @relation(fields: [appointment_id, patient_id], references: [id, patient_id], onDelete: Restrict)
+  appointment  Appointment? @relation(fields: [appointment_id, patient_id], references: [id, patient_id], onDelete: Restrict) // #23 only: optional
+  author       Dentist      @relation(fields: [author_id], references: [id], onDelete: Restrict) // #23 only
   report_notes ReportNote[]
 
   @@unique([appointment_id], map: "uq_reports_appointment")
@@ -92,10 +96,12 @@ model HealthReport {
 model ReportNote {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   report_id  String   @db.Uuid
+  author_id  String   @db.Uuid // #23 only
   note_text  String   @db.Text
   created_at DateTime @default(now()) @db.Timestamptz
 
   report HealthReport @relation(fields: [report_id], references: [id], onDelete: Restrict)
+  author Dentist      @relation(fields: [author_id], references: [id], onDelete: Restrict) // #23 only
 
   @@index([report_id, created_at], map: "idx_report_notes_report")
   @@map("report_notes")

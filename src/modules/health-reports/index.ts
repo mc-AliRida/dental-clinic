@@ -7,4 +7,6 @@ export const healthReportService = new HealthReportService(
   healthReportRepository,
   patientRepository,
   appointmentRepository,
+  () => new Date(),
+  process.env.CLINIC_TIME_ZONE ?? "Asia/Beirut",
 );

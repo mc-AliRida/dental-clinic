@@ -8,9 +8,9 @@ import { createReportNoteSchema, idSchema } from "@/modules/health-reports/healt
 type Ctx = { params: Promise<{ id: string }> };
 
 export const POST = withRequestLog<Ctx>(async (request: NextRequest, { params }) => {
-  await requireAuth(request);
+  const { dentistId } = await requireAuth(request);
   const reportId = idSchema.parse((await params).id);
   const { noteText } = createReportNoteSchema.parse(await request.json());
-  const note = await healthReportService.addNote(reportId, noteText);
+  const note = await healthReportService.addNote(reportId, dentistId, noteText);
   return NextResponse.json(toNoteDto(note), { status: 201 });
 });

@@ -1,10 +1,11 @@
-import { prisma } from "@/lib/prisma"; // copy this line from appointment.repository.ts
+import { prisma } from "@/lib/prisma"; // same import line as before
 import { UniqueViolationError } from "@/lib/errors";
 import type { NoteRecord, ReportRecord } from "./health-report.mapper";
 
 export interface CreateReportData {
   patient_id: string;
   appointment_id: string | null;
+  author_id: string;
   visit_date: Date;
   treatment_performed: string;
   clinical_notes: string;
@@ -15,7 +16,7 @@ export interface HealthReportRepository {
   findById(id: string): Promise<{ id: string } | null>;
   findByAppointmentId(appointmentId: string): Promise<{ id: string } | null>;
   listByPatient(patientId: string): Promise<ReportRecord[]>;
-  addNote(reportId: string, noteText: string): Promise<NoteRecord>;
+  addNote(reportId: string, authorId: string, noteText: string): Promise<NoteRecord>;
 }
 
 const withNotes = { report_notes: { orderBy: { created_at: "asc" as const } } };
@@ -43,6 +44,6 @@ export const healthReportRepository: HealthReportRepository = {
       orderBy: [{ visit_date: "desc" }, { created_at: "desc" }],
       include: withNotes,
     }),
-  addNote: (reportId, noteText) =>
-    prisma.reportNote.create({ data: { report_id: reportId, note_text: noteText } }),
+  addNote: (reportId, authorId, noteText) =>
+    prisma.reportNote.create({ data: { report_id: reportId, author_id: authorId, note_text: noteText } }),
 };
