@@ -6,13 +6,13 @@ import { appointmentService } from "@/modules/appointments";
 import { toAppointmentDto } from "@/modules/appointments/appointment.mapper";
 import { patientIdSchema } from "@/modules/patients/patient.schema";
 
-/** GET /api/patients/:id/appointments: upcoming, non-canceled appointments */
+/** GET /api/patients/:id/appointments: this dentist's upcoming, non-cancelled appointments of the patient */
 export const GET = withRequestLog(
   async (request: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     try {
-      await requireAuth(request);
+      const { dentistId } = await requireAuth(request);
       const id = patientIdSchema.parse((await params).id);
-      const appointments = await appointmentService.upcomingForPatient(id);
+      const appointments = await appointmentService.upcomingForPatient(dentistId, id);
       return NextResponse.json(appointments.map(toAppointmentDto));
     } catch (error) {
       return handleError(error);

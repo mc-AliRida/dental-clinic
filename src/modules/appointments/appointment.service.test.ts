@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { ConflictError, ExclusionViolationError, NotFoundError } from "@/lib/errors";
 import type { AppointmentRecord, AppointmentRepository } from "./appointment.repository";
 import type { CreateAppointmentInput, UpdateAppointmentInput } from "./appointment.schema";
-import { AppointmentService } from "./appointment.service";
+import { AppointmentOverlapError, AppointmentService } from "./appointment.service";
 
 const at = (time: string) => new Date(`2030-03-04T${time}:00Z`);
 const NOW = new Date("2030-03-01T00:00:00Z");
+const PAST = new Date("2029-01-01T10:00:00Z");
 
 function makeAppointment(overrides: Partial<AppointmentRecord> = {}): AppointmentRecord {
   return {
@@ -36,7 +37,7 @@ const updateInput = (overrides: Partial<UpdateAppointmentInput> = {}): UpdateApp
 const byStart = (a: AppointmentRecord, b: AppointmentRecord) =>
   a.start_time.getTime() - b.start_time.getTime();
 
-/** In-memory repository that applies the same overlap rule as the database constraint. */
+/** In-memory repository that applies the same rules as the database (overlap constraint, status guard on updates). */
 function fakeRepo(initial: AppointmentRecord[] = []) {
   const rows = [...initial];
   const repo: AppointmentRepository = {
@@ -61,14 +62,16 @@ function fakeRepo(initial: AppointmentRecord[] = []) {
       );
     },
     async reschedule(id, start, end) {
-      const row = rows.find((r) => r.id === id)!;
+      const row = rows.find((r) => r.id === id && r.status === "SCHEDULED");
+      if (!row) return null;
       row.start_time = start;
       row.end_time = end;
       return row;
     },
     async cancel(id, canceledAt) {
-      const row = rows.find((r) => r.id === id)!;
-      row.status = "CANCELED";
+      const row = rows.find((r) => r.id === id && r.status === "SCHEDULED");
+      if (!row) return null;
+      row.status = "CANCELLED";
       row.canceled_at = canceledAt;
       return row;
     },
@@ -77,15 +80,21 @@ function fakeRepo(initial: AppointmentRecord[] = []) {
         .filter(
           (r) =>
             r.dentist_id === dentistId &&
-            r.status !== "CANCELED" &&
+            r.status !== "CANCELLED" &&
             r.start_time >= from &&
             r.start_time < to,
         )
         .sort(byStart);
     },
-    async listUpcomingForPatient(patientId, from) {
+    async listUpcomingForPatient(dentistId, patientId, from) {
       return rows
-        .filter((r) => r.patient_id === patientId && r.status === "SCHEDULED" && r.start_time >= from)
+        .filter(
+          (r) =>
+            r.dentist_id === dentistId &&
+            r.patient_id === patientId &&
+            r.status === "SCHEDULED" &&
+            r.start_time >= from,
+        )
         .sort(byStart);
     },
   };
@@ -111,11 +120,25 @@ describe("AppointmentService.book", () => {
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it("rejects an overlapping time and names the clashing appointment", async () => {
+  it("rejects a start time in the past with a 400", async () => {
+    const { repo } = fakeRepo();
+    await expect(serviceFor(repo).book("d-1", bookInput(PAST))).rejects.toMatchObject({
+      status: 400,
+      extra: { field: "startTime" },
+    });
+  });
+
+  it("rejects a start time that is exactly now", async () => {
+    const { repo } = fakeRepo();
+    await expect(serviceFor(repo).book("d-1", bookInput(NOW))).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("rejects an overlapping time and carries the clashing appointment", async () => {
     const { repo } = fakeRepo([makeAppointment()]);
     const error = await serviceFor(repo).book("d-1", bookInput(at("10:15"))).catch((e) => e);
+    expect(error).toBeInstanceOf(AppointmentOverlapError);
     expect(error).toBeInstanceOf(ConflictError);
-    expect(error.extra.clashingAppointment.id).toBe("a-1");
+    expect(error.clashing.id).toBe("a-1");
   });
 
   it("allows back-to-back appointments", async () => {
@@ -123,8 +146,8 @@ describe("AppointmentService.book", () => {
     await expect(serviceFor(repo).book("d-1", bookInput(at("10:30")))).resolves.toBeDefined();
   });
 
-  it("allows booking a slot freed by a canceled appointment", async () => {
-    const { repo } = fakeRepo([makeAppointment({ status: "CANCELED", canceled_at: NOW })]);
+  it("allows booking a slot freed by a cancelled appointment", async () => {
+    const { repo } = fakeRepo([makeAppointment({ status: "CANCELLED", canceled_at: NOW })]);
     await expect(serviceFor(repo).book("d-1", bookInput(at("10:00")))).resolves.toBeDefined();
   });
 
@@ -137,7 +160,7 @@ describe("AppointmentService.book", () => {
       },
     };
     await expect(serviceFor(racing).book("d-1", bookInput(at("10:00")))).rejects.toBeInstanceOf(
-      ConflictError,
+      AppointmentOverlapError,
     );
   });
 });
@@ -145,11 +168,7 @@ describe("AppointmentService.book", () => {
 describe("AppointmentService.reschedule", () => {
   it("moves the start time and keeps the duration", async () => {
     const { repo } = fakeRepo([makeAppointment()]);
-    const moved = await serviceFor(repo).reschedule(
-      "d-1",
-      "a-1",
-      updateInput({ start_time: at("11:00") }),
-    );
+    const moved = await serviceFor(repo).reschedule("d-1", "a-1", updateInput({ start_time: at("11:00") }));
     expect(moved.start_time).toEqual(at("11:00"));
     expect(moved.end_time).toEqual(at("11:30"));
   });
@@ -175,13 +194,35 @@ describe("AppointmentService.reschedule", () => {
     ]);
     await expect(
       serviceFor(repo).reschedule("d-1", "a-2", updateInput({ start_time: at("10:15") })),
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toBeInstanceOf(AppointmentOverlapError);
+  });
+
+  it("rejects a move to a time in the past with a 400", async () => {
+    const { repo } = fakeRepo([makeAppointment()]);
+    await expect(
+      serviceFor(repo).reschedule("d-1", "a-1", updateInput({ start_time: PAST })),
+    ).rejects.toMatchObject({ status: 400, extra: { field: "startTime" } });
+  });
+
+  it("does not move an appointment that has already happened", async () => {
+    const { repo } = fakeRepo([makeAppointment({ start_time: PAST, end_time: new Date("2029-01-01T10:30:00Z") })]);
+    await expect(
+      serviceFor(repo).reschedule("d-1", "a-1", updateInput({ duration_minutes: 60 })),
+    ).rejects.toMatchObject({ status: 409 });
   });
 
   it("only reschedules scheduled appointments", async () => {
-    const { repo } = fakeRepo([makeAppointment({ status: "CANCELED", canceled_at: NOW })]);
+    const { repo } = fakeRepo([makeAppointment({ status: "CANCELLED", canceled_at: NOW })]);
     await expect(
       serviceFor(repo).reschedule("d-1", "a-1", updateInput({ start_time: at("11:00") })),
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("returns a conflict when the appointment was cancelled by another request in between", async () => {
+    const { repo } = fakeRepo([makeAppointment()]);
+    const racing: AppointmentRepository = { ...repo, reschedule: async () => null };
+    await expect(
+      serviceFor(racing).reschedule("d-1", "a-1", updateInput({ start_time: at("11:00") })),
     ).rejects.toBeInstanceOf(ConflictError);
   });
 
@@ -196,13 +237,13 @@ describe("AppointmentService.reschedule", () => {
 describe("AppointmentService.cancel", () => {
   it("cancels a future appointment and records when", async () => {
     const { repo } = fakeRepo([makeAppointment()]);
-    const canceled = await serviceFor(repo).cancel("d-1", "a-1");
-    expect(canceled.status).toBe("CANCELED");
-    expect(canceled.canceled_at).toEqual(NOW);
+    const cancelled = await serviceFor(repo).cancel("d-1", "a-1");
+    expect(cancelled.status).toBe("CANCELLED");
+    expect(cancelled.canceled_at).toEqual(NOW);
   });
 
-  it("rejects an already canceled appointment", async () => {
-    const { repo } = fakeRepo([makeAppointment({ status: "CANCELED", canceled_at: NOW })]);
+  it("rejects an already cancelled appointment", async () => {
+    const { repo } = fakeRepo([makeAppointment({ status: "CANCELLED", canceled_at: NOW })]);
     await expect(serviceFor(repo).cancel("d-1", "a-1")).rejects.toBeInstanceOf(ConflictError);
   });
 
@@ -212,10 +253,14 @@ describe("AppointmentService.cancel", () => {
   });
 
   it("rejects an appointment that is already in the past", async () => {
-    const { repo } = fakeRepo([
-      makeAppointment({ start_time: new Date("2029-01-01T10:00:00Z"), end_time: new Date("2029-01-01T10:30:00Z") }),
-    ]);
+    const { repo } = fakeRepo([makeAppointment({ start_time: PAST, end_time: new Date("2029-01-01T10:30:00Z") })]);
     await expect(serviceFor(repo).cancel("d-1", "a-1")).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("returns a conflict when the appointment was changed by another request in between", async () => {
+    const { repo } = fakeRepo([makeAppointment()]);
+    const racing: AppointmentRepository = { ...repo, cancel: async () => null };
+    await expect(serviceFor(racing).cancel("d-1", "a-1")).rejects.toBeInstanceOf(ConflictError);
   });
 
   it("returns not found for an unknown id", async () => {
@@ -225,11 +270,11 @@ describe("AppointmentService.cancel", () => {
 });
 
 describe("schedule and upcoming lists", () => {
-  it("lists non-canceled appointments in the range, ordered by start time", async () => {
+  it("lists non-cancelled appointments in the range, ordered by start time", async () => {
     const { repo } = fakeRepo([
       makeAppointment({ id: "a-late", start_time: at("14:00"), end_time: at("14:30") }),
       makeAppointment({ id: "a-early" }),
-      makeAppointment({ id: "a-canceled", start_time: at("12:00"), end_time: at("12:30"), status: "CANCELED", canceled_at: NOW }),
+      makeAppointment({ id: "a-cancelled", start_time: at("12:00"), end_time: at("12:30"), status: "CANCELLED", canceled_at: NOW }),
     ]);
     const week = await serviceFor(repo).schedule("d-1", at("00:00"), new Date("2030-03-11T00:00:00Z"));
     expect(week.map((a) => a.id)).toEqual(["a-early", "a-late"]);
@@ -238,15 +283,24 @@ describe("schedule and upcoming lists", () => {
   it("lists only a patient's future scheduled appointments", async () => {
     const { repo } = fakeRepo([
       makeAppointment({ id: "a-future" }),
-      makeAppointment({ id: "a-past", start_time: new Date("2029-01-01T10:00:00Z"), end_time: new Date("2029-01-01T10:30:00Z") }),
+      makeAppointment({ id: "a-past", start_time: PAST, end_time: new Date("2029-01-01T10:30:00Z") }),
       makeAppointment({ id: "a-other", patient_id: "p-2" }),
     ]);
-    const upcoming = await serviceFor(repo).upcomingForPatient("p-1");
+    const upcoming = await serviceFor(repo).upcomingForPatient("d-1", "p-1");
     expect(upcoming.map((a) => a.id)).toEqual(["a-future"]);
+  });
+
+  it("does not list another dentist's appointments of the same patient", async () => {
+    const { repo } = fakeRepo([
+      makeAppointment({ id: "mine" }),
+      makeAppointment({ id: "theirs", dentist_id: "d-2", start_time: at("14:00"), end_time: at("14:30") }),
+    ]);
+    const upcoming = await serviceFor(repo).upcomingForPatient("d-1", "p-1");
+    expect(upcoming.map((a) => a.id)).toEqual(["mine"]);
   });
 
   it("returns not found when the patient does not exist", async () => {
     const { repo } = fakeRepo();
-    await expect(serviceFor(repo).upcomingForPatient("missing")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(serviceFor(repo).upcomingForPatient("d-1", "missing")).rejects.toBeInstanceOf(NotFoundError);
   });
 });

@@ -8,6 +8,7 @@ import {
   createAppointmentSchema,
   scheduleQuerySchema,
 } from "@/modules/appointments/appointment.schema";
+import { overlapToConflict } from "@/modules/appointments/appointment.http";
 
 /** GET /api/appointments?from=&to=: weekly schedule of the logged-in dentist */
 export const GET = withRequestLog(async (request: NextRequest) => {
@@ -19,7 +20,7 @@ export const GET = withRequestLog(async (request: NextRequest) => {
     const appointments = await appointmentService.schedule(dentistId, from, to);
     return NextResponse.json(appointments.map(toAppointmentDto));
   } catch (error) {
-    return handleError(error);
+    return handleError(overlapToConflict(error));
   }
 });
 

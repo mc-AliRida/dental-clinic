@@ -9,7 +9,7 @@ export interface AppointmentRecord {
   dentist_id: string;
   start_time: Date;
   end_time: Date;
-  status: "SCHEDULED" | "COMPLETED" | "CANCELED";
+  status: "SCHEDULED" | "COMPLETED" | "CANCELLED";
   canceled_at: Date | null;
   patient: { first_name: string; last_name: string };
 }
@@ -29,11 +29,14 @@ export interface AppointmentRepository {
     end: Date,
     excludeId?: string,
   ): Promise<AppointmentRecord | null>;
-  reschedule(id: string, start: Date, end: Date): Promise<AppointmentRecord>;
-  cancel(id: string, canceledAt: Date): Promise<AppointmentRecord>;
-  /** Non-canceled appointments that start in [from, to), ordered by start time. */
+  /** Moves the appointment only while it is still SCHEDULED. Returns null if it was changed in the meantime. */
+  reschedule(id: string, start: Date, end: Date): Promise<AppointmentRecord | null>;
+  /** Cancels the appointment only while it is still SCHEDULED. Returns null if it was changed in the meantime. */
+  cancel(id: string, canceledAt: Date): Promise<AppointmentRecord | null>;
+  /** Non-cancelled appointments that start in [from, to), ordered by start time. */
   listBetween(dentistId: string, from: Date, to: Date): Promise<AppointmentRecord[]>;
-  listUpcomingForPatient(patientId: string, from: Date): Promise<AppointmentRecord[]>;
+  /** This dentist's future scheduled appointments of one patient. */
+  listUpcomingForPatient(dentistId: string, patientId: string, from: Date): Promise<AppointmentRecord[]>;
 }
 
 const include = { patient: { select: { first_name: true, last_name: true } } };
@@ -84,36 +87,39 @@ export const appointmentRepository: AppointmentRepository = {
 
   async reschedule(id, start, end) {
     try {
-      return await prisma.appointment.update({
-        where: { id },
+      // The status is part of the WHERE: if another request cancelled it first, nothing is updated.
+      const { count } = await prisma.appointment.updateMany({
+        where: { id, status: "SCHEDULED" },
         data: { start_time: start, end_time: end },
-        include,
       });
+      if (count === 0) return null;
     } catch (error) {
       if (isOverlapViolation(error)) throw new ExclusionViolationError();
       throw error;
     }
+    return prisma.appointment.findUnique({ where: { id }, include });
   },
 
-  cancel(id, canceledAt) {
-    return prisma.appointment.update({
-      where: { id },
-      data: { status: "CANCELED", canceled_at: canceledAt },
-      include,
+  async cancel(id, canceledAt) {
+    const { count } = await prisma.appointment.updateMany({
+      where: { id, status: "SCHEDULED" },
+      data: { status: "CANCELLED", canceled_at: canceledAt },
     });
+    if (count === 0) return null;
+    return prisma.appointment.findUnique({ where: { id }, include });
   },
 
   listBetween(dentistId, from, to) {
     return prisma.appointment.findMany({
-      where: { dentist_id: dentistId, status: { not: "CANCELED" }, start_time: { gte: from, lt: to } },
+      where: { dentist_id: dentistId, status: { not: "CANCELLED" }, start_time: { gte: from, lt: to } },
       include,
       orderBy: { start_time: "asc" },
     });
   },
 
-  listUpcomingForPatient(patientId, from) {
+  listUpcomingForPatient(dentistId, patientId, from) {
     return prisma.appointment.findMany({
-      where: { patient_id: patientId, status: "SCHEDULED", start_time: { gte: from } },
+      where: { dentist_id: dentistId, patient_id: patientId, status: "SCHEDULED", start_time: { gte: from } },
       include,
       orderBy: { start_time: "asc" },
     });
