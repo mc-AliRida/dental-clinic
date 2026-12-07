@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ConflictError, NotFoundError } from "@/lib/errors";
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -85,5 +86,35 @@ describe("PATCH /api/patients/:id", () => {
       ID,
       expect.objectContaining({ date_of_birth: null }),
     );
+  });
+});
+
+
+describe("route errors and success", () => {
+  const auth = () => `Bearer ${token}`;
+
+  it("GET returns 200 with the patient in camelCase", async () => {
+    vi.mocked(patientService.getById).mockResolvedValue(patient as never);
+    const response = await GET(request("GET", undefined, auth()), context);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.firstName).toBe("Sara");
+    expect(body.phoneNumber).toBe("+961 71 222 333");
+  });
+
+  it("returns 404 when the service throws NotFoundError", async () => {
+    vi.mocked(patientService.getById).mockRejectedValue(new NotFoundError("Patient"));
+    const response = await GET(request("GET", undefined, auth()), context);
+    expect(response.status).toBe(404);
+    expect((await response.json()).status).toBe(404);
+  });
+
+  it("returns 409 when the service throws ConflictError", async () => {
+    vi.mocked(patientService.update).mockRejectedValue(
+      new ConflictError("A patient with the same name and date of birth already exists"),
+    );
+    const response = await PATCH(request("PATCH", { dateOfBirth: "1992-03-04" }, auth()), context);
+    expect(response.status).toBe(409);
+    expect((await response.json()).message).toContain("already exists");
   });
 });

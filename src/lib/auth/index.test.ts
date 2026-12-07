@@ -72,4 +72,12 @@ describe("requireAuth", () => {
       UnauthorizedError,
     );
   });
+
+    it("rejects a token signed with the right secret but with no subject", async () => {
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: "HS256" })
+      .setExpirationTime("1h")
+      .sign(asKey(SECRET));
+    await expect(requireAuth(withHeader(`Bearer ${token}`))).rejects.toBeInstanceOf(UnauthorizedError);
+  });
 });

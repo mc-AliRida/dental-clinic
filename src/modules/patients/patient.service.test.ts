@@ -112,17 +112,17 @@ describe("PatientService.create", () => {
     ).resolves.toBeDefined();
   });
 
-  it("maps a database unique violation (a concurrent duplicate) to a conflict", async () => {
-    const { repo } = fakeRepo();
+    it("maps a database unique violation (a concurrent duplicate) to a conflict", async () => {
+    const { repo } = fakeRepo([makePatient()]);
     const racing: PatientRepository = {
       ...repo,
-      create: async () => {
+      update: async () => {
         throw new UniqueViolationError();
       },
     };
-    await expect(new PatientService(racing).create(createInput())).rejects.toBeInstanceOf(
-      ConflictError,
-    );
+    await expect(
+      new PatientService(racing).update("p-1", updateInput({ date_of_birth: "1999-09-09" })),
+    ).rejects.toBeInstanceOf(ConflictError);
   });
 });
 
