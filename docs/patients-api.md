@@ -212,9 +212,19 @@ Seed data (`npx prisma db seed`) provides fake patients for search tests and end
 
 ## 8. Known limitations
 
-- **No authentication or authorization.** All three routes are open until login (card #2) lands. Do not deploy before then.
-- **No update or delete** for patients yet.
-- **Duplicate check is not enforced by the database.** It is a service-level check, so two simultaneous creates of the same person could both succeed. A unique index on `(lower(first_name), lower(last_name), date_of_birth)` would close this gap.
+- **No token revocation.** A token stays valid until it expires (8 hours). See "Authentication notes".
+- **No delete** for patients.
 - **Phone numbers are not normalized**, so `+961 70 111 222` and `70111222` are different strings.
-- **No automated tests yet.** A unit test for `PatientService` with a fake repository is the next step.
-- **No logging yet** (planned next).
+- **Login rate limiting is in memory.** The counters reset when the server restarts and are not shared between server instances.
+- **Duplicate patients** (same first name, last name and date of birth, ignoring case) are rejected by a service check with a friendly 409, and by the unique index `uq_patients_identity` for simultaneous requests. A patient without a date of birth is not checked.
+
+## 9. Testing and logging
+
+- Tests: run `npm test` (Vitest). Unit tests cover the services, auth and the routes.
+- Logging: every request is logged as structured JSON (pino) with a request id, method, path, status and duration. Passwords, tokens and medical text are redacted.
+
+## 10. Authentication notes
+
+- Tokens are bearer JWTs that expire after 8 hours. There is no logout endpoint and no revocation: a token stays valid until it expires, even if the client forgets it or it is stolen. Revocation (a token blocklist or short-lived tokens with refresh) is a later step.
+- The frontend must keep the token in memory, not in localStorage, so injected scripts cannot read it.
+- Login is rate-limited per trusted client IP (5 failures) and per email (10 failures) per 15 minutes, in memory only: the counters reset on restart and are not shared between server instances. `TRUSTED_PROXY_HOPS` must be set to the number of proxies in front of the app (for example 1 on Vercel), otherwise only the per-email limit applies.
